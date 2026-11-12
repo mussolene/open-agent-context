@@ -359,6 +359,8 @@ CREATE TABLE IF NOT EXISTS key_metadata (
 );
 CREATE INDEX IF NOT EXISTS idx_audit_events_previous_hash
   ON audit_events(previous_hash);
+CREATE INDEX IF NOT EXISTS idx_audit_events_content_hash
+  ON audit_events(content_hash);
 CREATE INDEX IF NOT EXISTS idx_audit_events_created_at_id
   ON audit_events(created_at, id);
 """

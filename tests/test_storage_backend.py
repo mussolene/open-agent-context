@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from contextlib import closing
 from typing import Any
 
+from oacs.audit import AuditService
 from oacs.core.errors import NotFound
 from oacs.storage.backend import StorageBackend
 from oacs.storage.migrations import initialize_backend
@@ -90,3 +92,39 @@ def test_sqlite_store_implements_storage_backend_protocol(tmp_path) -> None:
 
     repo.delete("trace_1")
     assert backend.get("task_traces", "trace_1") is None
+
+
+def test_sqlite_init_indexes_existing_audit_tail_without_changing_events(tmp_path) -> None:
+    backend = SQLiteStore(tmp_path / "oacs.db")
+    backend.init()
+    audit = AuditService(Repository(backend, "audit_events"))
+    audit.record("test.first", "actor")
+    tail = audit.record("test.second", "actor")
+    events_before = audit.list()
+    with closing(backend.connect()) as conn:
+        conn.execute("DROP INDEX IF EXISTS idx_audit_events_content_hash")
+        conn.commit()
+
+    backend.init()
+    backend.init()
+
+    with closing(backend.connect()) as conn:
+        plan = conn.execute(
+            """
+            EXPLAIN QUERY PLAN
+            SELECT a.content_hash, a.created_at
+            FROM audit_events a
+            LEFT JOIN audit_events child ON child.previous_hash = a.content_hash
+            WHERE a.content_hash=? AND child.id IS NULL
+            LIMIT 1
+            """,
+            (tail["content_hash"],),
+        ).fetchall()
+        assert any("USING INDEX idx_audit_events_content_hash" in row[3] for row in plan)
+        assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    assert audit.list() == events_before
+    assert backend.get_metadata("audit_tail_hash") == tail["content_hash"]
+    assert audit.verify_chain() == {"valid": True, "events": 2, "errors": []}
+    appended = audit.record("test.after_migration", "actor")
+    assert appended["previous_hash"] == tail["content_hash"]
+    assert audit.verify_chain()["valid"] is True
