@@ -902,7 +902,7 @@ wheels = [
 
 [[package]]
 name = "oacs"
-version = "1.0.24"
+version = "1.0.27"
 source = { editable = "." }
 dependencies = [
     { name = "cryptography" },

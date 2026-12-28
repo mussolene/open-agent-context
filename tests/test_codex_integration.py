@@ -14,6 +14,7 @@ from oacs.core.json import hash_json
 from oacs.core.time import now_iso
 from oacs.integrations.codex.installer import doctor, install, status, uninstall
 from oacs.integrations.codex.runtime import build_codex_context, run_hook
+from oacs.integrations.continuity import session_key
 
 
 def _init_store(db: Path, text: str | None, scope: str) -> None:
@@ -35,11 +36,12 @@ def _project(tmp_path: Path, name: str) -> tuple[Path, Path]:
     return root, db
 
 
-def _checkpoint(db: Path, task: str, summary: str, next_step: str) -> str:
+def _checkpoint(db: Path, task: str, summary: str, next_step: str, session: str = "alpha") -> str:
     svc = services(str(db), require_key=False)
     now = now_iso()
     payload = {
         "kind": "checkpoint",
+        "session_key": session_key(db, session),
         "task": task,
         "summary": summary,
         "next": next_step,
@@ -225,7 +227,12 @@ def test_checkpoint_restoration_and_compaction_hook(tmp_path, monkeypatch) -> No
     monkeypatch.setenv("OACS_GLOBAL_DB", str(global_db))
 
     output = run_hook(
-        {"hook_event_name": "SessionStart", "source": "compact", "cwd": str(root)}
+        {
+            "session_id": "alpha",
+            "hook_event_name": "SessionStart",
+            "source": "compact",
+            "cwd": str(root),
+        }
     )
 
     assert output is not None
@@ -245,7 +252,12 @@ def test_checkpoint_restores_when_historical_store_is_locked(tmp_path, monkeypat
     monkeypatch.setenv("OACS_GLOBAL_DB", str(global_db))
 
     output = run_hook(
-        {"hook_event_name": "SessionStart", "source": "compact", "cwd": str(root)}
+        {
+            "session_id": "alpha",
+            "hook_event_name": "SessionStart",
+            "source": "compact",
+            "cwd": str(root),
+        }
     )
 
     assert output is not None
@@ -263,27 +275,25 @@ def test_new_user_instruction_overrides_stale_checkpoint(tmp_path, monkeypatch) 
     _checkpoint(project_db, "old objective", "old work", "continue old objective")
     monkeypatch.setenv("OACS_GLOBAL_DB", str(global_db))
     prompt = (
-        "Implement the new architecture and ignore the previous objective "
-        "because scope changed."
+        "Implement the new architecture and ignore the previous objective because scope changed."
     )
 
-    output = run_hook(
-        {"hook_event_name": "UserPromptSubmit", "prompt": prompt, "cwd": str(root)}
-    )
+    output = run_hook({"hook_event_name": "UserPromptSubmit", "prompt": prompt, "cwd": str(root)})
 
     assert output is not None
     context = output["hookSpecificOutput"]["additionalContext"]  # type: ignore[index]
     assert prompt in context
     assert "current explicit user instruction is authoritative" in context.lower()
-    assert "old objective" in context
+    assert "old objective" not in context
 
 
 def test_short_prompt_skips_semantic_retrieval(tmp_path) -> None:
     root, _ = _project(tmp_path, "alpha")
 
-    assert run_hook(
-        {"hook_event_name": "UserPromptSubmit", "prompt": "Спасибо", "cwd": str(root)}
-    ) is None
+    assert (
+        run_hook({"hook_event_name": "UserPromptSubmit", "prompt": "Спасибо", "cwd": str(root)})
+        is None
+    )
 
 
 def test_short_but_substantial_audit_prompt_runs_retrieval(tmp_path, monkeypatch) -> None:
@@ -321,11 +331,7 @@ def test_install_status_doctor_uninstall_and_idempotence(tmp_path, monkeypatch) 
             {
                 "hooks": {
                     "Stop": [
-                        {
-                            "hooks": [
-                                {"type": "command", "command": "python3 keep_user_hook.py"}
-                            ]
-                        }
+                        {"hooks": [{"type": "command", "command": "python3 keep_user_hook.py"}]}
                     ]
                 }
             }
@@ -451,3 +457,129 @@ def test_packaged_proof_loop_uses_oacs_without_parallel_task_tree() -> None:
     assert (skill_root / "agents" / "openai.yaml").is_file()
     assert "every acceptance criterion is `PASS`" in protocol
     assert ".agent/tasks/<TASK_ID>" not in protocol
+
+
+def test_three_sessions_survive_repeated_compaction(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    root, db = _project(tmp_path, "shared")
+    _init_store(db, None, "project")
+    monkeypatch.setenv("OACS_GLOBAL_DB", str(tmp_path / "absent"))
+    names = ["alpha", "bravo", "charlie"]
+    for name in names:
+        _checkpoint(db, "shared-task", "ready", "verify", session=name)
+
+    def simulate(name):
+        base = {"cwd": str(root), "session_id": name}
+        for prompt in [
+            f"Только через Wi-Fi {name}",
+            "USB не использовать",
+            "Только свободное пространство",
+        ]:
+            assert run_hook(dict(base, hook_event_name="UserPromptSubmit", prompt=prompt)) is None
+        for event in ["SessionStart", "PostCompact"] * 3:
+            result = run_hook(dict(base, hook_event_name=event, source="compact"))
+            context = result["hookSpecificOutput"]["additionalContext"]
+            assert f"Wi-Fi {name}" in context and "USB не использовать" in context
+            assert '"latest_user_intent": "Только свободное пространство"' in context
+            assert '"intent_newer_than_checkpoint": true' in context
+            assert all(other not in context for other in names if other != name)
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        list(pool.map(simulate, names))
+    for session in [None, "fourth"]:
+        assert (
+            run_hook({"cwd": str(root), "session_id": session, "hook_event_name": "PostCompact"})
+            is None
+        )
+    assert "Только через".encode() not in db.read_bytes()
+
+
+def test_intent_before_checkpoint_and_secret_exclusion(tmp_path):
+    root, db = _project(tmp_path, "private")
+    _init_store(db, None, "project")
+    base = {"cwd": str(root), "session_id": "alpha"}
+    run_hook(dict(base, hook_event_name="UserPromptSubmit", prompt="Только через Wi-Fi"))
+    assert "Только через Wi-Fi" in str(run_hook(dict(base, hook_event_name="PostCompact")))
+    secret = "sentinel-private-value"
+    run_hook(dict(base, hook_event_name="UserPromptSubmit", prompt=f"Пароль сети {secret}"))
+    restored = str(run_hook(dict(base, hook_event_name="PostCompact")))
+    assert secret not in restored and secret.encode() not in db.read_bytes()
+    assert "Только через Wi-Fi" in restored and "intent_withheld" in restored
+
+
+def test_checkpoint_lifecycle_and_new_task(tmp_path):
+    root, db = _project(tmp_path, "lifecycle")
+    _init_store(db, None, "project")
+    runner = CliRunner()
+    base = {"cwd": str(root), "session_id": "alpha"}
+    for lifecycle in ["completed", "cancelled", "superseded", "paused"]:
+        args = [
+            "checkpoint",
+            "add",
+            "--db",
+            str(db),
+            "--task",
+            "opaque",
+            "--session-id",
+            "alpha",
+            "--objective",
+            "Проверить карту",
+            "--constraint",
+            "Без USB",
+            "--confirmed",
+            "Сеть доступна",
+            "--summary",
+            "done",
+            "--json",
+        ]
+        assert runner.invoke(app, args).exit_code == 0
+        restored = str(run_hook(dict(base, hook_event_name="PostCompact")))
+        assert (
+            "Проверить карту" in restored and "Без USB" in restored and "Сеть доступна" in restored
+        )
+        run_hook(dict(base, hook_event_name="UserPromptSubmit", prompt="Измени цель"))
+        assert runner.invoke(app, [*args, "--status", lifecycle]).exit_code == 0
+        assert run_hook(dict(base, hook_event_name="PostCompact")) is None
+        run_hook(dict(base, hook_event_name="UserPromptSubmit", prompt="Проверить дисплей"))
+        restored = str(run_hook(dict(base, hook_event_name="PostCompact")))
+        assert "Проверить дисплей" in restored and "Измени цель" not in restored
+        assert "Сеть доступна" not in restored
+
+
+def test_weak_matches_do_not_fill_context(tmp_path, monkeypatch):
+    root, db = _project(tmp_path, "noise")
+    _init_store(db, "OACS release publication workflow", "project")
+    monkeypatch.setenv("OACS_GLOBAL_DB", str(tmp_path / "absent"))
+    result = build_codex_context(query="OACS восстановление чатов", cwd=root)
+    assert result["project"]["memory_count"] == 0
+    assert "publication workflow" not in result["prompt"]
+
+
+def test_changed_goal_and_session_bound_resume(tmp_path, monkeypatch):
+    root, db = _project(tmp_path, "goals")
+    _init_store(db, None, "project")
+    monkeypatch.setenv("CODEX_THREAD_ID", "alpha")
+    monkeypatch.delenv("OACS_SESSION_ID", raising=False)
+    runner = CliRunner()
+    args = ["checkpoint", "add", "--db", str(db), "--summary", "ready", "--json"]
+    old = runner.invoke(
+        app,
+        [*args, "--task", "first", "--objective", "Проверить USB", "--next", "Использовать USB"],
+    )
+    assert old.exit_code == 0
+    base = {"cwd": str(root), "session_id": "alpha"}
+    run_hook(dict(base, hook_event_name="UserPromptSubmit", prompt="Проверить только Wi-Fi"))
+    restored = run_hook(dict(base, hook_event_name="SessionStart", source="compact"))
+    context = restored["hookSpecificOutput"]["additionalContext"]
+    assert '"objective": "Проверить только Wi-Fi"' in context
+    assert '"pending": null' in context
+    assert '"previous_checkpoint_pending": "Использовать USB"' in context
+    other = runner.invoke(app, ["resume", "--db", str(db), "--session-id", "beta", "--json"])
+    assert json.loads(other.output)["latest_checkpoint"] is None
+    assert (
+        runner.invoke(app, [*args, "--task", "second", "--objective", "Проверить SD"]).exit_code
+        == 0
+    )
+    fresh = str(run_hook(dict(base, hook_event_name="PostCompact")))
+    assert "Проверить SD" in fresh and "Wi-Fi" not in fresh and "USB" not in fresh

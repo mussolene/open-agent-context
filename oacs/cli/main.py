@@ -53,6 +53,7 @@ from oacs.integrations.codex.installer import (
     uninstall as codex_integration_uninstall,
 )
 from oacs.integrations.codex.runtime import build_codex_context, run_hook
+from oacs.integrations.continuity import checkpoints, cli_session, session_key
 from oacs.integrations.cursor.installer import (
     doctor as cursor_integration_doctor,
 )
@@ -473,6 +474,7 @@ def integrations_cursor_hook() -> None:
 
 @app.command()
 def resume(
+    session_id: Annotated[str | None, typer.Option("--session-id")] = None,
     scope: ScopeOpt = None,
     limit: Annotated[int, typer.Option("--limit", min=1)] = 5,
     db: DbOpt = None,
@@ -480,12 +482,15 @@ def resume(
 ) -> None:
     svc = services(db, require_key=False)
     requested_scope = scope or []
-    checkpoint_rows = svc.store.list(
-        "task_traces",
-        filters={"status": "active"},
-        order_by=[("created_at", "desc"), ("id", "desc")],
-        limit=limit,
-    )
+    checkpoint_rows = checkpoints(svc.config.db_path, cli_session(session_id), limit)
+    if checkpoint_rows:
+        head = checkpoint_rows[0]
+        checkpoint_rows = [
+            row for row in checkpoint_rows
+            if head["status"] == "active" and row["status"] == "active"
+            and row["payload"].get("epoch") == head["payload"].get("epoch")
+            and row["payload"]["task"] == head["payload"]["task"]
+        ]
     evidence_rows = svc.evidence.list_refs(kind="tool_result", limit=limit)
     memory_rows = svc.store.list(
         "memory_records",
@@ -1389,6 +1394,11 @@ def conformance_validate(
 def checkpoint_add(
     task: Annotated[str, typer.Option("--task")],
     summary: Annotated[str, typer.Option("--summary")],
+    session_id: Annotated[str | None, typer.Option("--session-id")] = None,
+    objective: Annotated[str | None, typer.Option("--objective")] = None,
+    constraint: Annotated[list[str] | None, typer.Option("--constraint")] = None,
+    confirmed: Annotated[list[str] | None, typer.Option("--confirmed")] = None,
+    status: Annotated[str, typer.Option("--status")] = "active",
     next_step: Annotated[str | None, typer.Option("--next")] = None,
     evidence: Annotated[list[str] | None, typer.Option("--evidence")] = None,
     actor: ActorOpt = None,
@@ -1400,7 +1410,25 @@ def checkpoint_add(
     svc = services(db, require_key=False)
     evidence_refs = evidence or []
     _validate_evidence_refs(svc, evidence_refs)
+    if status not in {"active", "completed", "cancelled", "paused", "superseded"}:
+        raise typer.BadParameter("Invalid checkpoint status")
+    session = cli_session(session_id)
+    rows = checkpoints(svc.config.db_path, session)
+    previous = rows[0] if rows else None
+    prior = previous["payload"] if previous and previous["status"] == "active" else {}
+    epoch = prior.get("epoch", previous["id"] if previous else "initial")
+    if prior and prior["task"] != task:
+        prior = {}
+        epoch = new_id("task")
+    now = now_iso()
     payload = {
+        "session_key": session_key(svc.config.db_path, session) if session else None,
+        "epoch": epoch,
+        "status": status,
+        "objective": objective or prior.get("objective"),
+        "constraints": constraint or prior.get("constraints", []),
+        "confirmed": confirmed or prior.get("confirmed", []),
+        "confirmed_at": now if confirmed else prior.get("confirmed_at"),
         "kind": "checkpoint",
         "task": task,
         "summary": summary,
@@ -1410,13 +1438,12 @@ def checkpoint_add(
     policy_warnings = _enforce_policy(
         db, "task.checkpoint", {"text": _policy_payload_text(payload)}, json_out
     )
-    now = now_iso()
     record = {
         "id": new_id("trace"),
         "payload": payload,
         "created_at": now,
         "updated_at": now,
-        "status": "active",
+        "status": status,
         "namespace": namespace,
         "scope": scope or [],
         "owner_actor_id": actor,
@@ -1434,18 +1461,16 @@ def checkpoint_add(
 
 @checkpoint_app.command("latest")
 def checkpoint_latest(
+    session_id: Annotated[str | None, typer.Option("--session-id")] = None,
     task: Annotated[str | None, typer.Option("--task")] = None,
     db: DbOpt = None,
     json_out: JsonOpt = False,
 ) -> None:
     svc = services(db, require_key=False)
-    rows = svc.store.list(
-        "task_traces",
-        filters={"status": "active"},
-        order_by=[("created_at", "desc"), ("id", "desc")],
-        limit=None,
-    )
+    rows = checkpoints(svc.config.db_path, cli_session(session_id))
     for row in rows:
+        if row["status"] != "active":
+            break
         payload = row.get("payload")
         if (
             isinstance(payload, dict)
@@ -1467,7 +1492,6 @@ def checkpoint_list(
     svc = services(db, require_key=False)
     rows = svc.store.list(
         "task_traces",
-        filters={"status": "active"},
         order_by=[("created_at", "desc"), ("id", "desc")],
         limit=None,
     )

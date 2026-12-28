@@ -10,6 +10,7 @@ from oacs.core.time import now_iso
 from oacs.crypto.payload_codec import PayloadCodec
 from oacs.identity.policy import PolicyEngine
 from oacs.memory.models import MemoryRecord
+from oacs.memory.retrieval import tokens
 from oacs.memory.service import MemoryService
 from oacs.rules.engine import RuleEngine
 from oacs.skills.registry import SkillRegistry
@@ -48,6 +49,7 @@ class ContextBuilder:
         task_id: str | None = None,
         strict: bool = False,
         query: str | None = None,
+        integration_relevance: bool = False,
     ) -> ContextCapsule:
         requested_scope = scope or []
         self.last_warnings = []
@@ -56,9 +58,30 @@ class ContextBuilder:
         retrieved_memories = self.memory.query(
             query or intent, actor_id, requested_scope, strict=strict
         )
-        memories, budget_usage = select_memories_for_token_budget(
-            retrieved_memories, token_budget
-        )
+        if integration_relevance and query:
+            terms = {word for word in tokens(query) if len(word) >= 4} - {
+                "oacs",
+                "this",
+                "that",
+                "with",
+                "from",
+                "what",
+                "which",
+                "проект",
+                "проверь",
+                "давай",
+                "нашего",
+                "если",
+                "чтобы",
+                "есть",
+            }
+            minimum = 2 if len(terms) >= 6 else 1
+            retrieved_memories = [
+                memory
+                for memory in retrieved_memories
+                if len(terms & tokens(memory.content.text)) >= minimum
+            ]
+        memories, budget_usage = select_memories_for_token_budget(retrieved_memories, token_budget)
         self.last_memories = list(memories)
         self.last_warnings = list(self.memory.last_warnings)
         if budget_usage["skipped_memories"]:

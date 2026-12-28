@@ -299,7 +299,8 @@ def test_cli_project_status_and_discovery(tmp_path, monkeypatch):
     assert payload["counts"]["evidence_refs"] == 0
 
 
-def test_cli_checkpoint_resume_and_run(tmp_path):
+def test_cli_checkpoint_resume_and_run(tmp_path, monkeypatch):
+    monkeypatch.setenv("OACS_SESSION_ID", "workflow")
     db = tmp_path / "oacs.db"
     runner = CliRunner()
     assert runner.invoke(app, ["init", "--db", str(db), "--json"]).exit_code == 0

@@ -23,6 +23,7 @@ from oacs.integrations.claude.installer import (
 )
 from oacs.integrations.codex.installer import doctor as codex_doctor
 from oacs.integrations.codex.installer import install as codex_install
+from oacs.integrations.continuity import session_key
 from oacs.integrations.cursor.installer import (
     doctor as cursor_doctor,
 )
@@ -56,6 +57,7 @@ def _checkpoint(db: Path) -> str:
     timestamp = now_iso()
     payload = {
         "kind": "checkpoint",
+        "session_key": session_key(db, "alpha"),
         "task": "client integration",
         "summary": "client files installed",
         "next": "verify lifecycle",
@@ -105,7 +107,7 @@ def test_claude_install_lifecycle_and_uninstall_are_merge_safe(tmp_path, monkeyp
     assert all(len(settings["hooks"][event]) == 1 for event in events)
     assert settings["hooks"]["Stop"][0]["hooks"][0]["command"] == "keep"
     assert "User policy." in (home / ".claude" / "CLAUDE.md").read_text(encoding="utf-8")
-    restored = run_hook({"hook_event_name": "PostCompact", "cwd": str(root)})
+    restored = run_hook({"session_id": "alpha", "hook_event_name": "PostCompact", "cwd": str(root)})
     assert restored is not None
     assert checkpoint_id in restored["hookSpecificOutput"]["additionalContext"]
     assert claude_doctor(home, "Claude rendered memory")["status"] == "PASS"
@@ -143,7 +145,11 @@ def test_cursor_install_session_recovery_and_uninstall_are_merge_safe(
     assert len(hooks["hooks"]["sessionStart"]) == 1
     assert hooks["hooks"]["stop"][0]["command"] == "keep"
     restored = run_cursor_hook(
-        {"hook_event_name": "sessionStart", "workspace_roots": [str(root)]}
+        {
+            "conversation_id": "alpha",
+            "hook_event_name": "sessionStart",
+            "workspace_roots": [str(root)],
+        }
     )
     assert restored is not None
     assert checkpoint_id in restored["additional_context"]
@@ -202,9 +208,7 @@ def test_claude_and_cursor_cli_lifecycle(tmp_path, monkeypatch) -> None:
         ("Cursor", ".cursor/skills", cursor_install),
     ],
 )
-def test_install_refuses_unmanaged_client_skill(
-    tmp_path, client, skills_root, install_fn
-) -> None:
+def test_install_refuses_unmanaged_client_skill(tmp_path, client, skills_root, install_fn) -> None:
     home = tmp_path / "home"
     skill = home / skills_root / "oacs"
     skill.mkdir(parents=True)
@@ -240,9 +244,7 @@ def test_client_doctor_rejects_unreadable_and_shadowed_project_memory(
     monkeypatch.chdir(root)
     install_fn(home)
 
-    memory_id = services(str(project_db)).memory.query(
-        "Current project", None, ["project"]
-    )[0].id
+    memory_id = services(str(project_db)).memory.query("Current project", None, ["project"])[0].id
     with sqlite3.connect(project_db) as connection:
         connection.execute(
             "UPDATE memory_records SET content_ciphertext = ? WHERE id = ?",
@@ -313,6 +315,4 @@ def test_client_doctor_rejects_corrupt_project_database(
     assert diagnosis["status"] == "FAIL"
     assert checks["project_context_access"]["status"] == "FAIL"
     assert checks["global_context_access"]["status"] == "PASS"
-    assert {item["reason"] for item in diagnosis["context"]["warnings"]} == {
-        "DatabaseError"
-    }
+    assert {item["reason"] for item in diagnosis["context"]["warnings"]} == {"DatabaseError"}

@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## 1.0.27 - 2026-12-28
+
+### Fixed
+
+- Isolate checkpoint recovery by project store, chat and task. Closed tasks and
+  unbound history no longer appear as current work. Set `OACS_SESSION_ID` or
+  `--session-id` outside Codex to bind checkpoint commands to the client session.
+- Preserve bounded, encrypted instruction history across compaction, including
+  short corrections. Flag newer instructions and separate stale plans.
+- Filter weak lexical matches in integration context and speed up audit tail lookup.
+
+### Added
+
+- Checkpoint options for objective, constraints, confirmed facts and lifecycle
+  status. See the bundled OACS protocol for retention and recovery limits.
+
 ## 1.0.26 - 2026-09-28
 
 ### Fixed
