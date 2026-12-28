@@ -103,13 +103,15 @@ def test_claude_install_lifecycle_and_uninstall_are_merge_safe(tmp_path, monkeyp
 
     assert first["installed"] is True
     assert second["installed"] is True
-    events = ("SessionStart", "UserPromptSubmit", "PostCompact")
+    events = ("SessionStart", "PostCompact")
+    assert "UserPromptSubmit" not in settings["hooks"]
     assert all(len(settings["hooks"][event]) == 1 for event in events)
     assert settings["hooks"]["Stop"][0]["hooks"][0]["command"] == "keep"
     assert "User policy." in (home / ".claude" / "CLAUDE.md").read_text(encoding="utf-8")
     restored = run_hook({"session_id": "alpha", "hook_event_name": "PostCompact", "cwd": str(root)})
     assert restored is not None
-    assert checkpoint_id in restored["hookSpecificOutput"]["additionalContext"]
+    assert checkpoint_id not in restored["hookSpecificOutput"]["additionalContext"]
+    assert "active checkpoint" in restored["hookSpecificOutput"]["additionalContext"]
     assert claude_doctor(home, "Claude rendered memory")["status"] == "PASS"
 
     removed = claude_uninstall(home)
@@ -152,7 +154,8 @@ def test_cursor_install_session_recovery_and_uninstall_are_merge_safe(
         }
     )
     assert restored is not None
-    assert checkpoint_id in restored["additional_context"]
+    assert checkpoint_id not in restored["additional_context"]
+    assert "active checkpoint" in restored["additional_context"]
     diagnosis = cursor_doctor(home, "Cursor rendered memory")
     assert diagnosis["status"] == "PASS"
     assert diagnosis["limitations"]

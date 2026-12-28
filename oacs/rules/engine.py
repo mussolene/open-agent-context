@@ -10,8 +10,9 @@ from oacs.storage.repositories import Repository
 
 
 class RuleEngine:
-    def __init__(self, repo: Repository):
+    def __init__(self, repo: Repository, *, read_only: bool = False):
         self.repo = repo
+        self.read_only = read_only
 
     def ensure_builtin(self) -> None:
         existing = {row["id"] for row in self.repo.list()}
@@ -24,6 +25,13 @@ class RuleEngine:
         return rule
 
     def list(self) -> list[RuleManifest]:
+        if self.read_only:
+            # Apply built-ins in memory without reactivating locally disabled rules.
+            rules = {rule.id: rule for rule in builtin_rules()}
+            rules.update({row["id"]: RuleManifest(**row) for row in self.repo.list()})
+            return sorted(
+                (r for r in rules.values() if r.status == "active"), key=lambda r: r.priority
+            )
         self.ensure_builtin()
         return [
             RuleManifest(**row)

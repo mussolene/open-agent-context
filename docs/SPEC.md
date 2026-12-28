@@ -109,6 +109,16 @@ Supported client integrations, including the packaged Codex adapter, remain
 reference-implementation surfaces even when they have a stable installer and
 lifecycle contract.
 
+### Local project selection in the Python adapter
+
+The Python package version is independent of the portable OACS v1.0 version.
+A local chat binding maps a session to a primary store and optional read-only
+sources. Routing metadata and passive lifecycle notices remain local to the
+adapter. Each selected store applies its own policy and scope checks. Each
+source yields a separate `ContextCapsule` with its own memory IDs and evidence
+references. A binding grants no permissions. The composite CLI response has
+no portable schema. See [agent integrations](CONSUMER_PACKS.md).
+
 ## RU
 OACS v1.0 задаёт детерминированный нижний слой агентского контекста. Модель получает
 Context Capsule, собранную из задачи, намерения, области видимости, памяти,
@@ -216,3 +226,15 @@ surfaces вокруг standard contract, а не обязательными runt
 Поддерживаемые client integrations, включая пакетный adapter Codex, остаются
 поверхностями reference implementation даже при наличии стабильного installer
 и lifecycle contract.
+
+
+### Выбор проекта в эталонной реализации на Python
+
+Версия пакета Python меняется независимо от версии переносимого стандарта
+OACS v1.0. Адаптер хранит локальную привязку чата к основному проекту и
+необязательным источникам для чтения. Привязка и уведомления о контрольных
+точках действуют только в адаптере. Каждый источник применяет свои ограничения
+доступа и области видимости, формирует отдельную `ContextCapsule` со своими
+идентификаторами записей и ссылками на подтверждения. Привязка не даёт прав
+доступа. Для сводного ответа CLI переносимая схема не определена.
+См. [интеграции агентов](CONSUMER_PACKS.md).

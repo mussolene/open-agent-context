@@ -54,6 +54,7 @@ def status(home: Path | None = None) -> dict[str, Any]:
     project = resolve_project()
     hook_ok = _has_hook(hooks)
     return {
+        "mode": "passive",
         "installed": all(item["installed"] for item in skills.values()) and hook_ok,
         "skills": skills,
         "policy": {
@@ -129,9 +130,7 @@ def _pass(value: object) -> str:
 
 
 def _is_oacs_hook(item: object) -> bool:
-    return isinstance(item, dict) and "/oacs/scripts/oacs_hook.py" in str(
-        item.get("command", "")
-    )
+    return isinstance(item, dict) and "/oacs/scripts/oacs_hook.py" in str(item.get("command", ""))
 
 
 def _remove_hooks(hooks: dict[str, Any]) -> None:

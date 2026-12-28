@@ -14,8 +14,10 @@ acs status --json
 ```
 
 `acs status` reports the discovered database, key state, and high-level record
-counts. Database discovery checks `OACS_DB`, then searches upward for
-`.agent/oacs/oacs.db` or `.oacs/oacs.db`, and falls back to `./.oacs/oacs.db`.
+counts. Use `--db @project` for the project bound to this chat. Without a
+binding it discovers storage inside the current repository. Explicit paths
+and `OACS_DB` can select other databases. Outside Codex, set a distinct
+`OACS_SESSION_ID` for each chat before using checkpoint commands.
 
 Checkpoint temporary task state:
 
@@ -32,7 +34,10 @@ acs checkpoint latest --task "release 0.3.2a1" --json
 Checkpoints are task traces, not reusable verified memory. Use memory only for
 durable facts, procedures, rules, and reusable patterns.
 
-Resume after context compaction:
+After compaction, use the conversation first. A passive notice only indicates
+that an active checkpoint exists. For missing details, use
+`acs checkpoint latest --db @project --json`. To inspect wider project history,
+run the following command.
 
 ```bash
 acs resume --scope project --json
@@ -64,8 +69,8 @@ acs integrations codex doctor
 acs integrations codex context --query "<actual task>" --json
 ```
 
-The adapter resolves project storage, retrieves project and global memory with
-separate scopes, and restores current checkpoint state through lifecycle hooks.
+The adapter retrieves history only on request. For explicit per-chat routing
+and read-only related projects see [agent integrations](CONSUMER_PACKS.md).
 
 Governed command evidence:
 
@@ -118,9 +123,10 @@ acs init --project --json
 acs status --json
 ```
 
-`acs status` показывает найденную базу, состояние ключа и общие counts записей.
-Discovery проверяет `OACS_DB`, затем ищет вверх `.agent/oacs/oacs.db` или
-`.oacs/oacs.db`, и иначе использует `./.oacs/oacs.db`.
+`acs status` показывает выбранную базу, состояние ключа и число записей.
+Укажите `--db @project`, чтобы выбрать привязанный проект. Без привязки
+поиск идёт внутри репозитория. Явный путь и `OACS_DB` могут выбрать другую
+базу. Вне Codex задайте отдельный `OACS_SESSION_ID` для каждого чата.
 
 Временное состояние задачи:
 
@@ -137,7 +143,10 @@ acs checkpoint latest --task "release 0.3.2a1" --json
 Checkpoint - это task trace, а не reusable verified memory. Memory используйте
 только для durable facts, procedures, rules и reusable patterns.
 
-Resume после context compaction:
+После сжатия сначала проверьте переписку. Уведомление говорит только о
+наличии активной точки. Если не хватает деталей, используйте
+`acs checkpoint latest --db @project --json`. Для просмотра истории проекта
+выполните следующую команду.
 
 ```bash
 acs resume --scope project --json
@@ -168,8 +177,8 @@ acs integrations codex doctor
 acs integrations codex context --query "<текущая задача>" --json
 ```
 
-Адаптер определяет project storage, раздельно получает project и global memory,
-а также восстанавливает checkpoint через lifecycle hooks.
+Адаптер читает историю по запросу. Выбор проекта для чата и чтение из
+связанных проектов описаны в [руководстве по интеграциям](CONSUMER_PACKS.md).
 
 Governed command evidence:
 

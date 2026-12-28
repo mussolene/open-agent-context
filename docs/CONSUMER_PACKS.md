@@ -15,21 +15,58 @@ acs integrations claude install
 acs integrations cursor install
 ```
 
-Every client also provides `status`, `doctor`, and `uninstall`. Use the common
-rendered retrieval command from any client:
+After upgrading the package, repeat the install command for each client.
+Check `acs integrations codex status --json` for `installed: true` and
+`mode: passive`. Start a new client session if configuration is cached.
+Review changed hooks in the client. Upgrade removes only managed prompt
+handlers. It leaves historical records intact.
+
+### Passive recovery and chat binding
+
+Use the current conversation first. The only automatic text is a short
+notice when the latest checkpoint of this chat in this project is active.
+No message capture, historical search or task details are sent by hooks.
+Record a checkpoint with the latest objective and constraints at important
+milestones. Set `--status completed` to stop notices. If continuity is unclear,
+run `acs checkpoint latest --db @project --json` for the current chat.
+`acs checkpoint list` shows project history across chats.
+
+An unbound repository chat discovers storage as usual. From any directory,
+choose an initialized project explicitly. Each bind replaces this chat's
+route. Use `--session-id`, `OACS_SESSION_ID`, or `CODEX_THREAD_ID` in that
+order. Use the same ID as the client hook. Give parallel chats separate IDs.
 
 ```bash
-acs integrations context \
-  --intent repo_development \
-  --query "<actual task>" \
-  --json
+acs integrations bind --project /work/alpha --related /work/beta --json
+acs integrations binding --json
+acs integrations context --mode isolated --query "deployment checks" --json
+acs integrations context --mode related --query "shared interface" --budget 600 --json
+acs integrations unbind --json
 ```
 
-Intent is a task classification. Retrieval uses the actual task as `--query`
-and returns rendered model-facing content, not capsule identifiers alone.
-Project memory is selected from the current repository and receives the larger
-budget. Relevant global memory comes from a separate user-data store. Project A
-storage is never queried while working in Project B.
+Pass a short description of the actual task as `--query` without secrets.
+Each selected source returns rendered model-facing content, its own capsule,
+memory IDs and evidence references. `--intent` describes the task category.
+
+| Mode | Sources and memory selection budget |
+| --- | --- |
+| `isolated` | Only the selected primary project. |
+| `project` (default) | Primary project with about 75% and global store with the rest. |
+| `related` | Primary and explicitly bound related projects only. Equal shares, remainder to primary. |
+
+The budget covers estimated memory lines. It excludes headings, task state and
+the model's other input. Related sources open in SQLite read-only mode. Their
+capsules are transient, with no tool or Skill grants. Audit entries go to the
+primary project. A locked or changed related source yields a warning. A stale
+primary binding stops routing. Inspect and rebind after moving or replacing
+a database. No project data is copied into the global store.
+
+The local directory `<global database filename>.bindings` beside the global
+database holds per-session paths and filesystem identifiers under hashed
+filenames. Keep it private. `unbind` deletes only the selected route. Explicit
+database paths, `OACS_DB` and `@global` remain independent selectors. Use
+`--db @project` to target the bound primary. Routing confers no permissions.
+Do not place a persistent binding in a shared client configuration.
 
 All client doctors use the same context health contract. They fail when a
 selected project or global store cannot be opened, contains unreadable selected
@@ -53,23 +90,21 @@ the operating system user-data convention and can be overridden with
 
 Codex installs Skills in `$HOME/.agents/skills`, merges a small policy block
 into `$HOME/.codex/AGENTS.md`, and merges OACS hooks into
-`$HOME/.codex/hooks.json`. Session start restores checkpoint state, including
-compact continuation, and substantial user prompts trigger bounded semantic
-retrieval.
+`$HOME/.codex/hooks.json`. `SessionStart` can signal availability on startup, resume
+and compact continuation.
 
 ### Claude Code
 
 Claude Code installs Skills in `$HOME/.claude/skills`, merges the same minimal
 policy into `$HOME/.claude/CLAUDE.md`, and merges hooks into
-`$HOME/.claude/settings.json`. `SessionStart` restores startup and resumed
-state, `UserPromptSubmit` refreshes substantial task context, and `PostCompact`
-restores current checkpoint state after compaction.
+`$HOME/.claude/settings.json`. `SessionStart` and `PostCompact` can signal the
+availability of an active checkpoint.
 
 ### Cursor
 
 Cursor installs Skills in `$HOME/.cursor/skills` so they use Cursor's native
 personal Skill location and can participate in Cursor Skill sync when the user
-enables it. A user hook in `$HOME/.cursor/hooks.json` restores checkpoint state
+enables it. A user hook in `$HOME/.cursor/hooks.json` signals checkpoint availability
 at local `sessionStart`.
 
 Cursor's documented `beforeSubmitPrompt` output can allow or block submission
@@ -103,48 +138,67 @@ acs integrations claude install
 acs integrations cursor install
 ```
 
-Для каждого клиента доступны `status`, `doctor` и `uninstall`. Общая команда
-retrieval принимает фактическую задачу как `--query` и возвращает rendered
-model-facing context:
+После обновления пакета повторите установку для каждого клиента. Проверьте
+`acs integrations codex status --json`. Ожидаются `installed: true` и
+`mode: passive`. Если клиент хранит старые настройки, начните новый сеанс.
+Проверьте изменённые обработчики в клиенте. Обновление сохраняет прежние записи.
+
+### Пассивное восстановление и привязка чата
+
+Сначала используйте текущую переписку и файлы проекта. Когда последняя
+контрольная точка чата активна, обработчик может сообщить о её наличии.
+Он не сохраняет сообщения, не ищет записи и не передаёт содержание задачи.
+На важных этапах фиксируйте актуальную цель и ограничения. По завершении
+укажите `--status completed`. Если после сжатия не хватает данных, выполните
+`acs checkpoint latest --db @project --json`. Команда `acs checkpoint list`
+показывает историю всех чатов проекта.
+
+Чат без привязки определяет проект по рабочей папке. Для работы из другой
+папки выберите уже созданный проект. Каждая привязка заменяет предыдущий
+выбор для этого чата. Идентификатор берётся из `--session-id`, затем
+`OACS_SESSION_ID`, затем `CODEX_THREAD_ID`. Он должен совпадать с идентификатором
+чата в клиенте. Для параллельных чатов нужны разные идентификаторы.
 
 ```bash
-acs integrations context \
-  --intent repo_development \
-  --query "<actual task>" \
-  --json
+acs integrations bind --project /work/alpha --related /work/beta --json
+acs integrations binding --json
+acs integrations context --mode isolated --query "проверки выпуска" --json
+acs integrations context --mode related --query "общий интерфейс" --budget 600 --json
+acs integrations unbind --json
 ```
 
-Все client doctors используют единый contract проверки context. Проверка
-завершается с `FAIL`, если выбранное project или global storage нельзя открыть,
-если выбранная memory не читается или если `.agent/oacs/oacs.db` скрывает
-существующую legacy-базу `.oacs/oacs.db`. Скрытая база требует явной миграции и
-никогда не удаляется автоматически.
+Передавайте в `--query` короткий вопрос без секретов. У каждого источника
+свои капсула, идентификаторы записей и ссылки на подтверждения.
 
-Все клиенты получают одинаковые Skills `oacs` и `proof-loop` из
-`oacs/integrations/shared_assets`. Persistent databases не находятся внутри
-Skills. Project storage определяется в `.agent/oacs/oacs.db` или
-`.oacs/oacs.db`, а global storage использует системный каталог пользовательских
-данных.
+| Режим | Источники и распределение бюджета |
+| --- | --- |
+| `isolated` | Только основной проект. |
+| `project` по умолчанию | Около 75% основному проекту, остальное глобальной памяти. |
+| `related` | Основной и явно связанные проекты поровну, остаток основному проекту. |
 
-Codex получает Skills в `$HOME/.agents/skills`, минимальный блок политики в
-`$HOME/.codex/AGENTS.md` и lifecycle hooks. Claude Code получает Skills в
-`$HOME/.claude/skills`, минимальный блок в `$HOME/.claude/CLAUDE.md`, а также
-`SessionStart`, `UserPromptSubmit` и `PostCompact` в
-`$HOME/.claude/settings.json`.
+Бюджет ограничивает оценочный объём строк памяти. Заголовки, состояние
+задачи и остальной ввод модели учитываются отдельно. Связанные базы SQLite
+открываются только для чтения. Их капсулы не сохраняются и не передают
+права на инструменты или Skills. Аудит ведётся в основном проекте. Если
+связанная база недоступна, появится предупреждение. При замене или переносе
+основной базы работа с ней остановится до явного обновления привязки.
 
-Cursor получает нативные personal Skills в `$HOME/.cursor/skills` и локальное
-восстановление checkpoint на `sessionStart`. Документированный контракт Cursor
-не позволяет `beforeSubmitPrompt` внедрять дополнительный контекст, а
-`preCompact` не может восстановить контекст после compaction. Поэтому retrieval
-по новой задаче и восстановление после compaction в Cursor остаются частью
-Skill protocol. Пользовательские hooks Cursor также не работают в Cloud
-Agents. Эти ограничения явно показываются в doctor.
+Локальный каталог `<имя файла глобальной базы>.bindings` рядом с глобальной
+базой содержит пути и признаки файлов. Имена записей получены из хеша
+идентификатора чата. Храните каталог приватно. Команда `unbind` удаляет
+только привязку. Для доступа к основному проекту используйте `--db @project`.
+Явные пути к файлам, `OACS_DB` и `@global` действуют самостоятельно. Привязка
+не даёт прав и не копирует сведения о проекте в глобальную память.
 
-Uninstall удаляет только управляемые Skills, блоки политики и записи hooks. Он
-не удаляет project или global databases и сохраняет пользовательские настройки.
-Повторная установка безопасна.
+### Клиенты
 
-Старый pack `examples/consumer_packs/oacs_repo_development` объявлен
-устаревшим и оставлен как repository-local migration shim. Новые репозитории
-должны использовать пакетную глобальную интеграцию, а в локальных instruction
-files хранить только project-specific правила.
+Codex использует `SessionStart` при запуске, возобновлении и после сжатия.
+Claude Code использует `SessionStart` и `PostCompact`. У Cursor доступен
+только локальный `sessionStart`. После сжатия запросите нужные сведения
+вручную. В Cursor Cloud Agents пользовательские обработчики не запускаются.
+
+Команда `doctor` явно проверяет доступность основной и глобальной памяти.
+Она сообщит об ошибке, если чтение невозможно или `.agent/oacs/oacs.db`
+скрывает прежнюю базу `.oacs/oacs.db`. Команда `uninstall` удаляет только
+управляемые Skills, записи обработчиков и блоки политики. Данные и привязки
+сохраняются.

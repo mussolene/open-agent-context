@@ -5,9 +5,12 @@ This roadmap keeps the OACS v1.0 standard small. Core work must define
 memory, context, permissions, audit, and deterministic operation contracts.
 Reference adapters prove integration, but they do not expand the standard.
 
-### Current Position: v1.0.27 Released / Post-1.0 Hardening
+### Current Position: v1.1.0 Released / Post-1.0 Hardening
 
-OACS is currently at `v1.0.27`. The portable v1.0 standard surface is still the
+Client integrations now use passive checkpoint notices and explicit per-chat
+project selection. See [agent integrations](CONSUMER_PACKS.md).
+
+OACS is currently at `v1.1.0`. The portable v1.0 standard surface is still the
 stable JSON records, lifecycle, capability, audit, evidence, context, and
 conformance contract. Post-1.0 work is hardening reference adapters and consumer
 packs around that contract without adding local workflow protocols to the
@@ -258,9 +261,12 @@ Reference adapters:
 определять memory, context, permissions, audit и deterministic operation
 contracts. Reference adapters доказывают интеграцию, но не расширяют стандарт.
 
-### Текущая позиция: v1.0.27 Released / Post-1.0 hardening
+### Пакет Python v1.1.0
 
-OACS сейчас находится на версии `v1.0.27`. Portable v1.0 standard surface всё ещё
+Клиенты получают короткое уведомление о контрольной точке. Для каждого чата
+можно выбрать проект. См. [интеграции агентов](CONSUMER_PACKS.md).
+
+OACS сейчас находится на версии `v1.1.0`. Portable v1.0 standard surface всё ещё
 состоит из stable JSON records, lifecycle, capability, audit, evidence, context
 и conformance contract. Post-1.0 работа усиливает reference adapters и consumer
 packs вокруг этого contract, не добавляя локальные workflow protocols в

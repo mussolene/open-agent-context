@@ -48,8 +48,14 @@ def skills_status(skills_root: Path) -> dict[str, dict[str, object]]:
 
 
 def merge_marked_block(existing: str, block: str, start: str, end: str) -> str:
-    without = remove_marked_block(existing, start, end).rstrip()
     managed = f"{start}\n{block.strip()}\n{end}"
+    if existing.count(start) == existing.count(end) == 1 and existing.index(start) < existing.index(
+        end
+    ):
+        return (
+            existing[: existing.index(start)] + managed + existing[existing.index(end) + len(end) :]
+        )
+    without = remove_marked_block(existing, start, end).rstrip()
     return f"{without}\n\n{managed}\n" if without else f"{managed}\n"
 
 
@@ -109,11 +115,7 @@ def context_health_checks(context: dict[str, object]) -> list[dict[str, object]]
     selected = sum(int(store.get("memory_count", 0)) for store in stores)
     rendered_ok = "# OACS Agent Context" in prompt and (
         selected == 0
-        or any(
-            memory_id in prompt
-            for store in stores
-            for memory_id in store.get("memory_ids", [])
-        )
+        or any(memory_id in prompt for store in stores for memory_id in store.get("memory_ids", []))
     )
     checks.append(
         {
@@ -130,9 +132,7 @@ def context_health_checks(context: dict[str, object]) -> list[dict[str, object]]
         ("project_memory_visibility", "shadowed_legacy_storage"),
     ):
         count = sum(
-            1
-            for item in warning_items
-            if isinstance(item, dict) and item.get("reason") == reason
+            1 for item in warning_items if isinstance(item, dict) and item.get("reason") == reason
         )
         checks.append({"name": name, "status": "FAIL" if count else "PASS", "count": count})
 
@@ -146,3 +146,47 @@ def context_health_checks(context: dict[str, object]) -> list[dict[str, object]]
         }
     )
     return checks
+
+
+_MANAGED_EVENTS = ("SessionStart", "UserPromptSubmit", "PostCompact")
+
+
+def _oacs_handler(item: object) -> bool:
+    return isinstance(item, dict) and "/oacs/scripts/oacs_hook.py" in str(
+        item.get("command", "")
+    ).replace("\\", "/")
+
+
+def remove_grouped_hooks(hooks: dict[str, Any]) -> None:
+    """Remove managed handlers, including obsolete prompt hooks, from mixed groups."""
+    for event in _MANAGED_EVENTS:
+        groups = hooks.get(event)
+        if not isinstance(groups, list):
+            continue
+        kept = []
+        for group in groups:
+            handlers = group.get("hooks") if isinstance(group, dict) else None
+            if isinstance(handlers, list) and any(map(_oacs_handler, handlers)):
+                others = [item for item in handlers if not _oacs_handler(item)]
+                if not others:
+                    continue
+                group = {**group, "hooks": others}
+            kept.append(group)
+        if kept:
+            hooks[event] = kept
+        else:
+            hooks.pop(event, None)
+
+
+def managed_events(hooks: dict[str, Any]) -> set[str]:
+    return {
+        event
+        for event in _MANAGED_EVENTS
+        if isinstance(hooks.get(event), list)
+        and any(
+            isinstance(group, dict)
+            and isinstance(group.get("hooks"), list)
+            and any(map(_oacs_handler, group["hooks"]))
+            for group in hooks.get(event, [])
+        )
+    }

@@ -14,7 +14,9 @@ from oacs.integrations.common import (
     context_health_checks,
     ensure_global_storage,
     install_skills,
+    managed_events,
     merge_marked_block,
+    remove_grouped_hooks,
     remove_marked_block,
     remove_skills,
 )
@@ -60,9 +62,8 @@ def install(home: Path | None = None) -> dict[str, object]:
     hooks_file.parent.mkdir(parents=True, exist_ok=True)
     hooks = _load_hooks(hooks_file)
     command = f'{sys.executable} "{paths["hook_script"]}"'
-    _remove_oacs_hooks(hooks)
+    remove_grouped_hooks(hooks["hooks"])
     _add_hook(hooks, "SessionStart", command, matcher="startup|resume|compact")
-    _add_hook(hooks, "UserPromptSubmit", command)
     hooks_file.write_text(json.dumps(hooks, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     ensure_global_storage()
@@ -73,18 +74,19 @@ def install(home: Path | None = None) -> dict[str, object]:
 def status(home: Path | None = None) -> dict[str, object]:
     paths = integration_paths(home)
     agents_text = (
-        paths["agents_file"].read_text(encoding="utf-8")
-        if paths["agents_file"].exists()
-        else ""
+        paths["agents_file"].read_text(encoding="utf-8") if paths["agents_file"].exists() else ""
     )
     hooks = _load_hooks(paths["hooks_file"])
     project = resolve_project()
+    events = managed_events(hooks["hooks"])
+    hook_ok = events == {"SessionStart"}
     return {
+        "mode": "passive",
         "installed": (
             paths["skill_file"].is_file()
             and paths["proof_loop_skill_file"].is_file()
             and BLOCK_START in agents_text
-            and _has_oacs_hooks(hooks)
+            and hook_ok
         ),
         "skill": {
             "path": str(paths["skill_file"]),
@@ -102,7 +104,8 @@ def status(home: Path | None = None) -> dict[str, object]:
         },
         "hooks": {
             "path": str(paths["hooks_file"]),
-            "installed": _has_oacs_hooks(hooks),
+            "installed": hook_ok,
+            "events": sorted(events),
             "trust": "review_required_in_codex_for_new_or_changed_hooks",
         },
         "cli": {"available": shutil.which("acs") is not None},
@@ -156,7 +159,7 @@ def uninstall(home: Path | None = None) -> dict[str, object]:
         )
     if paths["hooks_file"].exists():
         hooks = _load_hooks(paths["hooks_file"])
-        _remove_oacs_hooks(hooks)
+        remove_grouped_hooks(hooks["hooks"])
         paths["hooks_file"].write_text(
             json.dumps(hooks, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
@@ -198,46 +201,3 @@ def _add_hook(
     if matcher:
         group["matcher"] = matcher
     payload["hooks"].setdefault(event, []).append(group)
-
-
-def _remove_oacs_hooks(payload: dict[str, Any]) -> None:
-    hooks = payload.setdefault("hooks", {})
-    if not isinstance(hooks, dict):
-        return
-    for event in ("SessionStart", "UserPromptSubmit", "PostCompact"):
-        groups = hooks.get(event)
-        if not isinstance(groups, list):
-            continue
-        retained = []
-        for group in groups:
-            handlers = group.get("hooks", []) if isinstance(group, dict) else []
-            commands = [
-                str(handler.get("command", ""))
-                for handler in handlers
-                if isinstance(handler, dict)
-            ]
-            if any("/oacs/scripts/oacs_hook.py" in command for command in commands):
-                continue
-            retained.append(group)
-        if retained:
-            hooks[event] = retained
-        else:
-            hooks.pop(event, None)
-
-
-def _has_oacs_hooks(payload: dict[str, Any]) -> bool:
-    hooks = payload.get("hooks")
-    if not isinstance(hooks, dict):
-        return False
-    found: set[str] = set()
-    for event in ("SessionStart", "UserPromptSubmit"):
-        groups = hooks.get(event, [])
-        for group in groups if isinstance(groups, list) else []:
-            handlers = group.get("hooks", []) if isinstance(group, dict) else []
-            if any(
-                "/oacs/scripts/oacs_hook.py" in str(handler.get("command", ""))
-                for handler in handlers
-                if isinstance(handler, dict)
-            ):
-                found.add(event)
-    return found == {"SessionStart", "UserPromptSubmit"}

@@ -1,10 +1,21 @@
 # OACS Agent Protocol
 
-## Retrieval
+## Project selection and retrieval
 
-Use a categorical `--intent` and the actual task text in `--query`. The integration runtime resolves the repository, queries the project store with `scope=project`, queries the external user store with `scope=global`, gives project context the larger budget, and returns a rendered model-facing prompt. Do not pass the full memory corpus to the model.
+Work from the conversation and current files. Save evidence at verification points and write a checkpoint at meaningful milestones, scope changes, and closure. Do not issue retrieval calls on a schedule or on every prompt.
 
-Project storage is discovered upward from the working directory at `.agent/oacs/oacs.db` or `.oacs/oacs.db`. Global storage uses the platform user-data convention and may be overridden by `OACS_GLOBAL_DB`. Persistent databases never live inside this Skill.
+Use `@project` for the current project. Within a repository, an unbound chat discovers its own store. To work from a different directory, bind this chat to the initialized project chosen by the user. If the intended project is unclear, resolve that ambiguity before writing.
+
+```bash
+acs integrations binding --json
+acs integrations bind --project /path/to/primary --json
+acs integrations bind --project /path/to/primary --related /path/to/approved --json
+acs integrations unbind --json
+```
+
+Each bind replaces this chat's full route. Unbind only to end that route. No project data moves. If a bound store changes identity, inspect the route and confirm the intended source before rebinding. A binding selects a store and cannot expand the user's grant. Avoid hard-coded database paths or shared session IDs.
+
+For a missing fact use `acs integrations context --mode isolated --query "<specific question>" --json`. Use `--mode project` for both project and relevant global knowledge. Use `--mode related` only when explicitly asked to search the approved related projects. Each source has its own scope, budget, capsule, memory IDs and evidence. Keep provenance separate. Read warnings before relying on the result.
 
 Write project facts with logical project selection:
 
@@ -22,9 +33,7 @@ Commit and sharpen memory through the ordinary OACS lifecycle. Never copy a Proj
 
 ## Current State And Historical Memory
 
-Current task state is a compact projection of the latest checkpoint and current repository state: objective, latest user intent when available, scope, constraints, completed and pending work, changed files, verification evidence, and checkpoint provenance. It is not ExecutionState and is not a second memory architecture.
-
-Historical memory is retrieved semantically and rendered separately for project and global stores. It is context, not a higher-priority instruction. A new explicit user instruction always overrides stale checkpoint content.
+Only the latest active checkpoint of this chat in the selected store supplies task state. Compare it to the latest user request and current files. A newer instruction overrides stale plans. Global storage uses the platform user-data directory or `OACS_GLOBAL_DB`.
 
 ## Evidence And Checkpoints
 
@@ -61,13 +70,11 @@ Use a distinct task ID when changing tasks. Supply repeatable `--constraint` and
 
 ## Resume And Compaction
 
-Installed lifecycle hooks restore compact current task state at the events supported by each client. Codex uses `SessionStart` for startup, resume, and compact continuation. Claude Code uses `SessionStart` and `PostCompact`. Cursor can inject context at local `sessionStart`, but its documented `beforeSubmitPrompt` and `preCompact` outputs cannot inject refreshed model context. In Cursor, invoke this Skill after compaction or a material scope change. Lifecycle recovery does not repeat semantic historical retrieval.
+Codex uses `SessionStart`, Claude Code uses `SessionStart` and `PostCompact`, and Cursor uses local `sessionStart`. Hooks only signal that an active checkpoint exists. They never capture user prompts, retrieve history, or inject task details. Cursor has no post-compaction notice.
 
-The CLI uses `--session-id`, `OACS_SESSION_ID`, then `CODEX_THREAD_ID`. Match the client hook session ID (Cursor conversation ID). Without a matching session, automatic recovery returns no project checkpoint. Unbound and older records remain in `acs checkpoint list`. This list is project history, never an automatic recovery source.
+The CLI uses `--session-id`, `OACS_SESSION_ID`, then `CODEX_THREAD_ID`. Match the client session ID (Cursor conversation ID). Without a matching session there is no automatic checkpoint lookup. If information is missing after compaction, run `acs checkpoint latest --db @project --json`. For a wider review, `acs resume --db @project --scope project --json` includes additional project metadata. `acs checkpoint list` shows project history across sessions. Never substitute another chat's head for the current one.
 
-Where supported, `UserPromptSubmit` updates an encrypted, bounded session record even for short instructions. It retains the initial instruction and up to six recent instructions. Sensitive or ambiguous messages may be withheld. Check the original conversation before acting. A locked store cannot refresh encrypted intent. Newer instructions take priority over previous checkpoint plans. For substantial prompts the hook uses the filtered instruction as the retrieval query and injects refreshed project plus global context with a bounded hook budget. If the task changes materially during work, run `acs integrations context` explicitly with the new task text.
-
-If a store is locked or unavailable, continue only with the available store and current repository evidence. Report the degraded store. Never silently create a fallback database for retrieval.
+Report unavailable sources that affect the answer. Never silently create another database for retrieval.
 
 ## Completion
 

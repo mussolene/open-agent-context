@@ -11,7 +11,7 @@ API key is needed. Commands use a POSIX shell.
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install oacs==1.0.27
+python -m pip install oacs==1.1.0
 
 export OACS_DB=./.oacs/oacs.db
 
@@ -48,6 +48,10 @@ To run the offline demo, first follow the
 python examples/killer_demo/run_demo.py --out .oacs/killer-demo
 ```
 
+For passive chat integration, repeat the client installer after upgrading.
+Use `--db @project` for chat routing instead of the demo's explicit
+`OACS_DB`. See [agent integrations](CONSUMER_PACKS.md).
+
 ## RU
 
 Это краткий публичный путь установки стабильной эталонной реализации OACS v1.0
@@ -57,7 +61,7 @@ python examples/killer_demo/run_demo.py --out .oacs/killer-demo
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install oacs==1.0.27
+python -m pip install oacs==1.1.0
 
 export OACS_DB=./.oacs/oacs.db
 
@@ -92,3 +96,7 @@ acs context build --intent answer_project_question --query "Alpha отчёты" 
 ```bash
 python examples/killer_demo/run_demo.py --out .oacs/killer-demo
 ```
+
+Для пассивного режима повторите установку интеграции клиента после обновления
+пакета. В чате используйте `--db @project`. В этом примере `OACS_DB` явно
+задаёт путь для демонстрации. См. [интеграции агентов](CONSUMER_PACKS.md).

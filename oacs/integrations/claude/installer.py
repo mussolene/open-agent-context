@@ -12,7 +12,9 @@ from oacs.integrations.common import (
     ensure_global_storage,
     install_skills,
     load_json_object,
+    managed_events,
     merge_marked_block,
+    remove_grouped_hooks,
     remove_marked_block,
     remove_skills,
     skills_status,
@@ -56,10 +58,9 @@ def install(home: Path | None = None) -> dict[str, Any]:
     hooks = settings.setdefault("hooks", {})
     if not isinstance(hooks, dict):
         raise ValueError(f"hooks field must contain an object: {paths['settings_file']}")
-    _remove_hooks(hooks)
+    remove_grouped_hooks(hooks)
     command = f'{sys.executable} "{paths["hook_script"]}"'
     _add_hook(hooks, "SessionStart", command, "startup|resume|clear|compact|fork")
-    _add_hook(hooks, "UserPromptSubmit", command)
     _add_hook(hooks, "PostCompact", command, "manual|auto")
     write_json(paths["settings_file"], settings)
     ensure_global_storage()
@@ -70,15 +71,15 @@ def status(home: Path | None = None) -> dict[str, Any]:
     paths = integration_paths(home)
     skills = skills_status(paths["skills_root"])
     policy = (
-        paths["policy_file"].read_text(encoding="utf-8")
-        if paths["policy_file"].exists()
-        else ""
+        paths["policy_file"].read_text(encoding="utf-8") if paths["policy_file"].exists() else ""
     )
     settings = load_json_object(paths["settings_file"], {})
-    hooks = settings.get("hooks") if isinstance(settings.get("hooks"), dict) else {}
+    hooks = settings.get("hooks")
     project = resolve_project()
-    hook_ok = _has_hooks(hooks)
+    events = managed_events(hooks) if isinstance(hooks, dict) else set()
+    hook_ok = events == {"SessionStart", "PostCompact"}
     return {
+        "mode": "passive",
         "installed": all(item["installed"] for item in skills.values())
         and BLOCK_START in policy
         and hook_ok,
@@ -87,7 +88,7 @@ def status(home: Path | None = None) -> dict[str, Any]:
         "hooks": {
             "path": str(paths["settings_file"]),
             "installed": hook_ok,
-            "events": ["SessionStart", "UserPromptSubmit", "PostCompact"],
+            "events": sorted(events),
         },
         "cli": {"available": shutil.which("acs") is not None},
         "repository": {
@@ -140,7 +141,7 @@ def uninstall(home: Path | None = None) -> dict[str, Any]:
         settings = load_json_object(paths["settings_file"], {})
         hooks = settings.get("hooks")
         if isinstance(hooks, dict):
-            _remove_hooks(hooks)
+            remove_grouped_hooks(hooks)
         write_json(paths["settings_file"], settings)
     result = status(home)
     result["persistent_memory_preserved"] = True
@@ -152,39 +153,7 @@ def _pass(value: object) -> str:
 
 
 def _add_hook(hooks: dict[str, Any], event: str, command: str, matcher: str | None = None) -> None:
-    group: dict[str, object] = {
-        "hooks": [{"type": "command", "command": command, "timeout": 30}]
-    }
+    group: dict[str, object] = {"hooks": [{"type": "command", "command": command, "timeout": 30}]}
     if matcher:
         group["matcher"] = matcher
     hooks.setdefault(event, []).append(group)
-
-
-def _remove_hooks(hooks: dict[str, Any]) -> None:
-    for event in ("SessionStart", "UserPromptSubmit", "PostCompact"):
-        groups = hooks.get(event)
-        if not isinstance(groups, list):
-            continue
-        kept = [group for group in groups if not _is_oacs_group(group)]
-        if kept:
-            hooks[event] = kept
-        else:
-            hooks.pop(event, None)
-
-
-def _is_oacs_group(group: object) -> bool:
-    handlers = group.get("hooks", []) if isinstance(group, dict) else []
-    return any(
-        "/oacs/scripts/oacs_hook.py" in str(handler.get("command", ""))
-        for handler in handlers
-        if isinstance(handler, dict)
-    )
-
-
-def _has_hooks(hooks: object) -> bool:
-    if not isinstance(hooks, dict):
-        return False
-    return all(
-        any(_is_oacs_group(group) for group in hooks.get(event, []))
-        for event in ("SessionStart", "UserPromptSubmit", "PostCompact")
-    )

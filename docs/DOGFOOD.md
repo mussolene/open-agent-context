@@ -17,16 +17,15 @@ The installed integration provides:
 
 - user-scoped `oacs` and `proof-loop` Skills under `$HOME/.agents/skills`;
 - a small managed policy block in `$HOME/.codex/AGENTS.md`;
-- `SessionStart` recovery for startup, resume, and compact continuation;
-- selective `UserPromptSubmit` retrieval for substantial tasks;
-- separate project and global memory retrieval with rendered model context.
+- a passive `SessionStart` notice for an active checkpoint in the same chat
+- explicit retrieval and per-chat routing as described in [agent integrations](CONSUMER_PACKS.md)
 
 Repository development still uses ordinary OACS primitives. State acceptance
 criteria, run tools directly, ingest canonical results as evidence, and close a
 verified iteration with a checkpoint:
 
 ```bash
-acs integrations codex context \
+acs integrations codex context --mode isolated \
   --intent repo_development \
   --query "<actual task>" \
   --json
@@ -43,6 +42,7 @@ acs tool ingest-result --db @project \
 
 acs checkpoint add --db @project \
   --task "<stable task id>" \
+  --status completed \
   --summary "Iteration verified." \
   --next "<next step or Complete>" \
   --evidence ev_... \
@@ -76,16 +76,15 @@ acs integrations codex doctor --query "текущая задача разраб�
 
 - пользовательские Skills `oacs` и `proof-loop` в `$HOME/.agents/skills`;
 - небольшой управляемый policy block в `$HOME/.codex/AGENTS.md`;
-- восстановление `SessionStart` при startup, resume и compact continuation;
-- выборочный retrieval `UserPromptSubmit` для существенных задач;
-- раздельную project и global memory с rendered context для модели.
+- сигнал `SessionStart` о наличии активной контрольной точки этого чата
+- выбор проекта для чата и поиск по запросу согласно [руководству](CONSUMER_PACKS.md)
 
 Разработка репозитория использует обычные примитивы OACS. Нужно определить
 acceptance criteria, запускать инструменты напрямую, записывать канонические
 результаты как evidence и закрывать проверенную итерацию checkpoint:
 
 ```bash
-acs integrations codex context \
+acs integrations codex context --mode isolated \
   --intent repo_development \
   --query "<фактическая задача>" \
   --json
@@ -102,6 +101,7 @@ acs tool ingest-result --db @project \
 
 acs checkpoint add --db @project \
   --task "<стабильный идентификатор задачи>" \
+  --status completed \
   --summary "Итерация проверена." \
   --next "<следующий шаг или Complete>" \
   --evidence ev_... \

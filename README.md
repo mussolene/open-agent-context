@@ -83,12 +83,20 @@ acs integrations cursor install
 acs integrations cursor doctor
 ```
 
-Each installer manages the user-scoped `oacs` and `proof-loop` Skills and the
-lifecycle surfaces supported by that client without storing persistent memory
-inside either Skill. Codex and Claude Code also receive a small merge-safe
-global policy block. Cursor receives native personal Skills plus local session
-recovery; its documented hooks cannot inject prompt-specific or
-post-compaction context. See [agent integrations](docs/CONSUMER_PACKS.md).
+The packaged `oacs` and `proof-loop` Skills use passive mode. Reinstall the
+client integration after upgrading. Hooks only report an active checkpoint
+for this chat. They do not capture messages or search memory. Ask for details
+when a fact is missing. To continue from outside an initialized project, bind
+the current chat to it.
+
+```bash
+acs integrations bind --project /path/to/project --json
+acs checkpoint latest --db @project --json
+acs integrations context --mode isolated --query "release checks" --json
+```
+
+See [agent integrations](docs/CONSUMER_PACKS.md) for session IDs, related
+read-only projects and client limitations.
 
 ### Core concepts
 
@@ -205,22 +213,29 @@ acs context build --intent answer_project_question --query "Alpha отчёты" 
 Установка конкретной версии описана в [руководстве PyPI](docs/QUICKSTART_PYPI.md).
 Установка из исходников и проверки: [участие в разработке](CONTRIBUTING.md).
 
-### Поддерживаемая интеграция Codex
+### Интеграции Codex, Claude Code и Cursor
 
-OACS включает поддерживаемый reference adapter Codex. Он входит в пакет OACS и
-не поддерживается как пример Skill:
+После обновления пакета повторите установку для своего клиента. Для Claude
+Code и Cursor замените `codex` на `claude` или `cursor`.
 
 ```bash
 acs integrations codex install
-acs integrations codex status
 acs integrations codex doctor
 ```
 
-Установщик управляет пользовательскими Skills `oacs` и `proof-loop`, небольшим
-global policy block и lifecycle hooks, не помещая persistent memory внутрь
-Skills. Proof loop добавляет критерии приемки, доказательное выполнение и
-свежую проверку без параллельного хранилища задач. Подробнее:
-[интеграция Codex и consumer packs](docs/CONSUMER_PACKS.md).
+В пассивном режиме обработчик сообщает только о наличии активной контрольной
+точки чата. Он не сохраняет сообщения и не запускает поиск. Чтобы продолжить
+работу вне папки проекта, привяжите чат к уже созданному хранилищу. Запросите
+точку или конкретные сведения, если они понадобятся.
+
+```bash
+acs integrations bind --project /path/to/project --json
+acs checkpoint latest --db @project --json
+acs integrations context --mode isolated --query "проверки перед выпуском" --json
+```
+
+[Руководство по интеграциям](docs/CONSUMER_PACKS.md) описывает выбор чата,
+чтение из связанных проектов и ограничения клиентов.
 
 ### Основные понятия
 

@@ -6,7 +6,7 @@ Preserve the current user request and write explicit acceptance criteria labeled
 `AC2`, and so on. Record constraints, non-goals, assumptions that can affect correctness,
 and the planned proof for each criterion.
 
-If OACS is available, retrieve relevant project context with the actual task as the query.
+Use current files and the conversation first. Query OACS only for specific missing context.
 Use global context only for relevant cross-project practices. Store the compact objective,
 scope, constraints, completed and pending work, changed files, and verification state in an
 OACS checkpoint. Do not let recovered state override the current request.

@@ -3,9 +3,10 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import sqlite3
 import subprocess
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 import uvicorn
@@ -22,7 +23,13 @@ from oacs.benchmark.runner import MemoryCriticalBenchmark
 from oacs.conformance import validate_conformance
 from oacs.context.capsule import ContextCapsule
 from oacs.context.prompt_renderer import PromptRenderMode, render_context_prompt
-from oacs.core.config import OacsConfig
+from oacs.core.config import (
+    BindingError,
+    OacsConfig,
+    SessionBinding,
+    cli_session,
+    resolve_db_selector,
+)
 from oacs.core.errors import AccessDenied, LockedKeyError, MemoryDecryptError, NotFound
 from oacs.core.ids import new_id
 from oacs.core.json import hash_json
@@ -52,8 +59,8 @@ from oacs.integrations.codex.installer import (
 from oacs.integrations.codex.installer import (
     uninstall as codex_integration_uninstall,
 )
-from oacs.integrations.codex.runtime import build_codex_context, run_hook
-from oacs.integrations.continuity import checkpoints, cli_session, session_key
+from oacs.integrations.codex.runtime import run_hook
+from oacs.integrations.continuity import checkpoints, session_key
 from oacs.integrations.cursor.installer import (
     doctor as cursor_integration_doctor,
 )
@@ -72,7 +79,16 @@ from oacs.skills.models import SkillManifest
 from oacs.skills.runner import run_skill
 from oacs.tools.models import ToolBinding
 
-app = typer.Typer(help="acs - Agent Context Shell")
+
+class ShellGroup(typer.core.TyperGroup):
+    def invoke(self, ctx: Any) -> Any:
+        try:
+            return super().invoke(ctx)
+        except BindingError as exc:
+            raise typer.BadParameter(str(exc)) from exc
+
+
+app = typer.Typer(help="acs - Agent Context Shell", cls=ShellGroup)
 actor_app = typer.Typer()
 key_app = typer.Typer(help="Manage local OACS key material and passphrase wrapping.")
 memory_app = typer.Typer()
@@ -257,7 +273,7 @@ def init(
     project: Annotated[bool, typer.Option("--project")] = False,
     json_out: JsonOpt = False,
 ) -> None:
-    resolved_db = db or (".agent/oacs/oacs.db" if project else None)
+    resolved_db = db or ("@project" if project else None)
     svc = services(resolved_db, require_key=False)
     emit({"db": str(svc.config.db_path), "status": "initialized", "project": project}, json_out)
 
@@ -344,26 +360,6 @@ def integrations_codex_uninstall(
     emit(codex_integration_uninstall(home), json_out)
 
 
-@codex_integration_app.command("context")
-def integrations_codex_context(
-    query: Annotated[str, typer.Option("--query")],
-    intent: Annotated[str, typer.Option("--intent")] = "repo_development",
-    budget: Annotated[int, typer.Option("--budget", min=1)] = 4000,
-    cwd: Annotated[Path | None, typer.Option("--cwd")] = None,
-    json_out: JsonOpt = False,
-) -> None:
-    emit(
-        build_codex_context(
-            query=query,
-            intent=intent,
-            cwd=cwd,
-            budget=budget,
-            current_user_prompt=query,
-        ),
-        json_out,
-    )
-
-
 @codex_integration_app.command("hook", hidden=True)
 def integrations_codex_hook() -> None:
     payload = json.loads(typer.get_text_stream("stdin").read() or "{}")
@@ -372,12 +368,60 @@ def integrations_codex_hook() -> None:
         typer.echo(json.dumps(result, ensure_ascii=False))
 
 
+def _binding_session(session_id: str | None) -> str:
+    session = cli_session(session_id)
+    if not session:
+        raise BindingError("Supply --session-id or set OACS_SESSION_ID or CODEX_THREAD_ID")
+    return session
+
+
+@integrations_app.command("bind")
+def integrations_bind(
+    project: Annotated[Path, typer.Option("--project")],
+    related: Annotated[list[Path] | None, typer.Option("--related")] = None,
+    session_id: Annotated[str | None, typer.Option("--session-id")] = None,
+    json_out: JsonOpt = False,
+) -> None:
+    """Set the primary project and optional read-only sources for this chat."""
+    try:
+        binding = SessionBinding.bind(_binding_session(session_id), project, related or [])
+    except (OSError, sqlite3.DatabaseError) as exc:
+        raise BindingError(
+            "Cannot bind this project. Check its OACS store and permissions."
+        ) from exc
+    emit(binding.model_dump(mode="json"), json_out)
+
+
+@integrations_app.command("binding")
+def integrations_binding(
+    session_id: Annotated[str | None, typer.Option("--session-id")] = None,
+    json_out: JsonOpt = False,
+) -> None:
+    """Inspect saved routing metadata without opening the stores."""
+    binding = SessionBinding.load(_binding_session(session_id))
+    emit(binding.model_dump(mode="json") if binding else {"primary": None, "related": []}, json_out)
+
+
+@integrations_app.command("unbind")
+def integrations_unbind(
+    session_id: Annotated[str | None, typer.Option("--session-id")] = None,
+    json_out: JsonOpt = False,
+) -> None:
+    """Forget the route for this chat. Project data stays in place."""
+    path = SessionBinding.path(_binding_session(session_id))
+    path.unlink(missing_ok=True)
+    emit({"status": "unbound"}, json_out)
+
+
+@codex_integration_app.command("context")
 @integrations_app.command("context")
 def integrations_context(
     query: Annotated[str, typer.Option("--query")],
     intent: Annotated[str, typer.Option("--intent")] = "repo_development",
     budget: Annotated[int, typer.Option("--budget", min=1)] = 4000,
     cwd: Annotated[Path | None, typer.Option("--cwd")] = None,
+    session_id: Annotated[str | None, typer.Option("--session-id")] = None,
+    mode: Annotated[str, typer.Option("--mode", help="project, isolated or related")] = "project",
     json_out: JsonOpt = False,
 ) -> None:
     emit(
@@ -387,6 +431,8 @@ def integrations_context(
             cwd=cwd,
             budget=budget,
             current_user_prompt=query,
+            session_id=session_id,
+            mode=mode,
         ),
         json_out,
     )
@@ -480,14 +526,17 @@ def resume(
     db: DbOpt = None,
     json_out: JsonOpt = False,
 ) -> None:
+    db = resolve_db_selector(db, session_id)
     svc = services(db, require_key=False)
     requested_scope = scope or []
     checkpoint_rows = checkpoints(svc.config.db_path, cli_session(session_id), limit)
     if checkpoint_rows:
         head = checkpoint_rows[0]
         checkpoint_rows = [
-            row for row in checkpoint_rows
-            if head["status"] == "active" and row["status"] == "active"
+            row
+            for row in checkpoint_rows
+            if head["status"] == "active"
+            and row["status"] == "active"
             and row["payload"].get("epoch") == head["payload"].get("epoch")
             and row["payload"]["task"] == head["payload"]["task"]
         ]
@@ -1407,6 +1456,7 @@ def checkpoint_add(
     db: DbOpt = None,
     json_out: JsonOpt = False,
 ) -> None:
+    db = resolve_db_selector(db, session_id)
     svc = services(db, require_key=False)
     evidence_refs = evidence or []
     _validate_evidence_refs(svc, evidence_refs)
@@ -1466,8 +1516,8 @@ def checkpoint_latest(
     db: DbOpt = None,
     json_out: JsonOpt = False,
 ) -> None:
-    svc = services(db, require_key=False)
-    rows = checkpoints(svc.config.db_path, cli_session(session_id))
+    path = Path(resolve_db_selector(db, session_id)).expanduser()
+    rows = checkpoints(path, cli_session(session_id)) if path.is_file() else []
     for row in rows:
         if row["status"] != "active":
             break

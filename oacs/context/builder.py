@@ -28,8 +28,11 @@ class ContextBuilder:
         tools: ToolRegistry,
         policy: PolicyEngine,
         codec: PayloadCodec,
+        *,
+        read_only: bool = False,
     ):
         self.repo = repo
+        self.read_only = read_only
         self.memory = memory
         self.rules = rules
         self.skills = skills
@@ -97,7 +100,7 @@ class ContextBuilder:
         rules = self.rules.check("context.build", {"memories": [m.model_dump() for m in memories]})
         skills = [
             skill
-            for skill in self.skills.list()
+            for skill in ([] if self.read_only else self.skills.list())
             if self.policy.allows(
                 actor_id,
                 "skill.run",
@@ -115,7 +118,7 @@ class ContextBuilder:
         ]
         tools = [
             tool
-            for tool in self.tools.list()
+            for tool in ([] if self.read_only else self.tools.list())
             if self.policy.allows(
                 actor_id,
                 "tool.call",
@@ -147,11 +150,12 @@ class ContextBuilder:
             permissions={
                 "memory.query": True,
                 "memory.commit": False,
-                "tool.execute.read": True,
+                "tool.execute.read": not self.read_only,
                 "tool.execute.write": False,
             },
         ).seal()
-        self._save(capsule)
+        if not self.read_only:
+            self._save(capsule)
         return capsule
 
     def read(self, capsule_id: str, actor_id: str | None) -> ContextCapsule:

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from oacs.audit import AuditService
 from oacs.context.builder import ContextBuilder
@@ -45,11 +45,19 @@ class OacsServices:
 
 
 def services(
-    db: str | None = None, passphrase: str | None = None, require_key: bool = True
+    db: str | None = None,
+    passphrase: str | None = None,
+    require_key: bool = True,
+    *,
+    read_only_audit: AuditService | None = None,
 ) -> OacsServices:
     config = OacsConfig.from_values(db, passphrase)
-    store = SQLiteStore(config.db_path)
-    store.init()
+    read_only = read_only_audit is not None
+    store = SQLiteStore(config.db_path, read_only=read_only)
+    if read_only:
+        config = replace(config, passphrase=None, encryption=None)
+    else:
+        store.init()
     key_provider = LocalPassphraseKeyProvider(config.key_file, config.unlocked_file)
     encryption_mode = _resolve_encryption_mode(config, store)
     master_key: bytes | None = None
@@ -63,10 +71,10 @@ def services(
         Repository(store, "capability_grants"),
         Repository(store, "capability_definitions"),
     )
-    audit = AuditService(Repository(store, "audit_events"))
+    audit = read_only_audit or AuditService(Repository(store, "audit_events"))
     policy = PolicyEngine(capabilities, audit)
     memory = MemoryService(Repository(store, "memory_records"), policy, codec)
-    rules = RuleEngine(Repository(store, "rules"))
+    rules = RuleEngine(Repository(store, "rules"), read_only=read_only)
     skills = SkillRegistry(Repository(store, "skills"))
     tools = ToolRegistry(Repository(store, "tools"))
     mcp = McpRegistry(Repository(store, "mcp_bindings"), tools)
@@ -86,6 +94,7 @@ def services(
         tools,
         policy,
         codec,
+        read_only=read_only,
     )
     return OacsServices(
         config=config,

@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+## 1.1.0 - 2026-12-28
+
+### Changed
+
+- Codex, Claude Code and Cursor now use passive lifecycle notices. Only the
+  presence of an active checkpoint for the same chat is signalled. Automatic
+  prompt capture and historical retrieval have stopped. Existing records stay
+  in place. Use `acs checkpoint latest --db @project --json` when needed.
+- Reinstall each client integration after upgrading. The installer removes
+  obsolete OACS prompt handlers and preserves other handlers in the same group.
+
+### Added
+
+- `acs integrations bind`, `binding` and `unbind` select an initialized primary
+  project per chat, including outside a repository. A moved or replaced store
+  requires explicit rebinding.
+- `acs integrations context --mode isolated|project|related` supports targeted
+  retrieval. Related projects are opt-in and read-only with separate provenance
+  and a shared selection budget. Portable OACS v1.0 schemas remain unchanged.
+
 ## 1.0.27 - 2026-12-28
 
 ### Fixed
